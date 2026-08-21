@@ -1,101 +1,80 @@
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
-#include <ESP8266WebServer.h>
+#include <WiFiUdp.h>
 #include "motor.h"
 #include "encoder.h"
 #include "config.h"
-
-
-
 
 // ============================
 // Objects
 // ============================
 
-ESP8266WebServer server(80);
+WiFiUDP udp;
 
 Motor motor(EN_PIN, IN1_PIN, IN2_PIN);
-
 Encoder encoder(ENC_A_PIN, ENC_B_PIN);
 
+char packetBuffer[64];
 
-
+unsigned long lastCommandTime = 0;
+unsigned long lastEncoderPush = 0;
 
 // ============================
-// Motor endpoint
+// Helpers
 // ============================
-void sendCorsHeaders()
+
+void pushEncoder()
 {
-    server.sendHeader("Access-Control-Allow-Origin", "*");
-    server.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    server.sendHeader("Access-Control-Allow-Headers", "*");
+    char msg[48];
+    // format: <count>,<millis>
+    int len = snprintf(msg, sizeof(msg), "%ld,%lu", encoder.getCount(), millis());
+
+    udp.beginPacket(PC_IP, PC_UDP_PORT);
+    udp.write((const uint8_t*)msg, len);
+    udp.endPacket();
 }
 
-void handleMotor()
+void handleIncomingPacket()
 {
-    sendCorsHeaders();
-
-    if (!server.hasArg("speed"))
+    int packetSize = udp.parsePacket();
+    if (packetSize <= 0)
     {
-        server.send(400, "text/plain", "Missing speed parameter");
         return;
     }
 
-    int speed = server.arg("speed").toInt();
+    int len = udp.read(packetBuffer, sizeof(packetBuffer) - 1);
+    if (len <= 0)
+    {
+        return;
+    }
+    packetBuffer[len] = '\0';
 
-    speed = constrain(speed, -1023, 1023);
+    // Expected format: "S:<int speed>"
+    if (packetBuffer[0] == 'S' && packetBuffer[1] == ':')
+    {
+        int speed = atoi(packetBuffer + 2);
+        speed = constrain(speed, -1023, 1023);
 
-    Serial.print("Requested speed: ");
-    Serial.println(speed);
-
-    motor.setSpeed(speed);
-
-    server.send(200, "text/plain", "OK");
+        motor.setSpeed(speed);
+        lastCommandTime = millis();
+    }
+    // Optional: "P" ping/status request, replies immediately with encoder data
+    else if (packetBuffer[0] == 'P')
+    {
+        pushEncoder();
+    }
 }
 
-
-void handleEncoder()
+void checkMotorWatchdog()
 {
-    sendCorsHeaders();
-
-    String json = "{";
-    json += "\"controller\":\"";
-    json += CONTROLLER_NAME;
-    json += "\",";
-    json += "\"count\":";
-    json += String(encoder.getCount());
-    json += ",";
-    json += "\"time\":";
-    json += String(millis());
-    json += "}";
-
-    server.send(200, "application/json", json);
+    // Safety: if we haven't heard a speed command in a while, stop the motor.
+    // Protects against WiFi drop / crashed PC-side node leaving motor running.
+    if (millis() - lastCommandTime > MOTOR_TIMEOUT_MS)
+    {
+        motor.setSpeed(0);
+    }
 }
 
-
-void handleOptions()
-{
-    sendCorsHeaders();
-
-    server.send(204);
-}
-
-// ============================
-// Status Endpoint
-// ============================
-
-void handleStatus()
-{
-    sendCorsHeaders();
-
-    String json = "{";
-    json += "\"controller\":\"";
-    json += CONTROLLER_NAME;
-    json += "\"";
-    json += "}";
-
-    server.send(200, "application/json", json);
-}
 // ============================
 // Setup
 // ============================
@@ -103,20 +82,17 @@ void handleStatus()
 void setup()
 {
     Serial.begin(9600);
-    
+
     analogWriteRange(1023);
     analogWriteFreq(1000);
 
     motor.begin();
-
     encoder.begin();
 
     Serial.println();
     Serial.println("Connecting to WiFi...");
 
-    
     WiFi.config(LOCAL_IP, GATEWAY, SUBNET);
-
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
     while (WiFi.status() != WL_CONNECTED)
@@ -131,24 +107,31 @@ void setup()
     Serial.print("] IP Address: ");
     Serial.println(WiFi.localIP());
 
-    server.on("/motor", HTTP_GET, handleMotor);
-    server.on("/encoder", HTTP_GET, handleEncoder);
-    server.on("/status", HTTP_GET, handleStatus);
+    udp.begin(ESP_UDP_PORT);
 
-    server.on("/motor", HTTP_OPTIONS, handleOptions);
-    server.on("/encoder", HTTP_OPTIONS, handleOptions);
-    server.on("/status", HTTP_OPTIONS, handleOptions);
+    Serial.print("UDP listening on port ");
+    Serial.println(ESP_UDP_PORT);
+    Serial.print("Pushing encoder data to ");
+    Serial.print(PC_IP);
+    Serial.print(":");
+    Serial.println(PC_UDP_PORT);
 
-    server.begin();
-
-    Serial.println("HTTP Server started");
+    lastCommandTime = millis();
 }
 
 // ============================
 // Main loop
 // ============================
+
 void loop()
 {
-    server.handleClient();
-    
+    handleIncomingPacket();
+
+    if (millis() - lastEncoderPush >= ENCODER_PUSH_MS)
+    {
+        pushEncoder();
+        lastEncoderPush = millis();
+    }
+
+    checkMotorWatchdog();
 }
