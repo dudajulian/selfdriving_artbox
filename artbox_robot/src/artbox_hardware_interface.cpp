@@ -1,6 +1,9 @@
 #include "artbox_robot/artbox_hardware_interface.hpp"
 
 #include <algorithm>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
 #include "pluginlib/class_list_macros.hpp"
@@ -60,42 +63,108 @@ std::vector<hardware_interface::CommandInterface> ArtboxHardwareInterface::expor
 	return command_interfaces;
 }
 
-ArtboxHardwareInterface::CallbackReturn ArtboxHardwareInterface::on_configure(
+
+hardware_interface::CallbackReturn ArtboxHardwareInterface::on_configure(
 	const rclcpp_lifecycle::State &)
 {
 	std::fill(hw_positions_.begin(), hw_positions_.end(), 0.0);
 	std::fill(hw_velocities_.begin(), hw_velocities_.end(), 0.0);
 	std::fill(hw_commands_.begin(), hw_commands_.end(), 0.0);
-	return CallbackReturn::SUCCESS;
+
+	RCLCPP_INFO(
+		rclcpp::get_logger("ArtboxHardwareInterface"),
+		"Configured. Expecting ESPs at left=%s right=%s",
+		/* left ip string */ "192.168.8.50", /* right ip string */ "192.168.8.51");
+
+	return hardware_interface::CallbackReturn::SUCCESS;
 }
 
-ArtboxHardwareInterface::CallbackReturn ArtboxHardwareInterface::on_activate(
+hardware_interface::CallbackReturn ArtboxHardwareInterface::on_activate(
 	const rclcpp_lifecycle::State &)
 {
+	udp_socket_ = socket(AF_INET, SOCK_DGRAM, 0);
+	if (udp_socket_ < 0) {
+		RCLCPP_ERROR(rclcpp::get_logger("ArtboxHardwareInterface"), "Failed to create UDP socket");
+		return hardware_interface::CallbackReturn::ERROR;
+	}
+
+	int flags = fcntl(udp_socket_, F_GETFL, 0);
+	fcntl(udp_socket_, F_SETFL, flags | O_NONBLOCK);
+
+	sockaddr_in local_addr{};
+	local_addr.sin_family = AF_INET;
+	local_addr.sin_port = htons(kPcUdpPort);   
+	local_addr.sin_addr.s_addr = INADDR_ANY;
+
+	if (bind(udp_socket_, reinterpret_cast<sockaddr *>(&local_addr), sizeof(local_addr)) < 0) {
+		RCLCPP_ERROR(rclcpp::get_logger("ArtboxHardwareInterface"), "Failed to bind UDP socket");
+		close(udp_socket_);
+		udp_socket_ = -1;
+		return hardware_interface::CallbackReturn::ERROR;
+	}
+
 	is_active_ = true;
-	return CallbackReturn::SUCCESS;
+
+	RCLCPP_INFO(rclcpp::get_logger("ArtboxHardwareInterface"), "Activated, UDP socket bound on port %d", kPcUdpPort);
+
+	return hardware_interface::CallbackReturn::SUCCESS;
 }
 
-ArtboxHardwareInterface::CallbackReturn ArtboxHardwareInterface::on_deactivate(
+hardware_interface::CallbackReturn ArtboxHardwareInterface::on_deactivate(
 	const rclcpp_lifecycle::State &)
 {
 	is_active_ = false;
-	return CallbackReturn::SUCCESS;
+
+	if (udp_socket_ >= 0) {
+		char msg[16];
+
+		int len = esp_left_.buildSpeedCommand(0.0, msg, sizeof(msg));
+		sendto(udp_socket_, msg, len, 0,
+		       reinterpret_cast<const sockaddr *>(&esp_left_.address()), sizeof(sockaddr_in));
+
+		len = esp_right_.buildSpeedCommand(0.0, msg, sizeof(msg));
+		sendto(udp_socket_, msg, len, 0,
+		       reinterpret_cast<const sockaddr *>(&esp_right_.address()), sizeof(sockaddr_in));
+
+		close(udp_socket_);
+		udp_socket_ = -1;
+	}
+
+	RCLCPP_INFO(rclcpp::get_logger("ArtboxHardwareInterface"), "Deactivated, motors stopped");
+
+	return hardware_interface::CallbackReturn::SUCCESS;
 }
 
 hardware_interface::return_type ArtboxHardwareInterface::read(
-	const rclcpp::Time &, const rclcpp::Duration & period)
+	const rclcpp::Time &, const rclcpp::Duration &)
 {
 	if (!is_active_) {
 		return hardware_interface::return_type::OK;
 	}
 
-	const double dt = period.seconds();
-	for (std::size_t i = 0; i < hw_velocities_.size(); ++i) {
-		// Fake behavior: mirror commanded wheel velocity into measured state.
-		hw_velocities_[i] = hw_commands_[i];
-		hw_positions_[i] += hw_velocities_[i] * dt;
+	char buf[64];
+	sockaddr_in from{};
+	socklen_t fromlen = sizeof(from);
+
+	ssize_t n;
+	while ((n = recvfrom(udp_socket_, buf, sizeof(buf) - 1, 0,
+	                      reinterpret_cast<sockaddr *>(&from), &fromlen)) > 0)
+	{
+		buf[n] = '\0';
+		if (esp_left_.matchesSender(from)) {
+			esp_left_.updateFromPacket(buf);
+		} else if (esp_right_.matchesSender(from)) {
+			esp_right_.updateFromPacket(buf);
+		}
 	}
+
+	esp_left_.checkStale(kStaleTimeoutMs);
+	esp_right_.checkStale(kStaleTimeoutMs);
+
+	hw_positions_[0] = esp_left_.position();
+	hw_velocities_[0] = esp_left_.velocity();
+	hw_positions_[1] = esp_right_.position();
+	hw_velocities_[1] = esp_right_.velocity();
 
 	return hardware_interface::return_type::OK;
 }
@@ -107,7 +176,16 @@ hardware_interface::return_type ArtboxHardwareInterface::write(
 		return hardware_interface::return_type::OK;
 	}
 
-	// Placeholder write: in a real implementation this would send hw_commands_ to the motor driver.
+	char msg[16];
+
+	int len = esp_left_.buildSpeedCommand(hw_commands_[0], msg, sizeof(msg));
+	sendto(udp_socket_, msg, len, 0,
+	       reinterpret_cast<const sockaddr *>(&esp_left_.address()), sizeof(sockaddr_in));
+
+	len = esp_right_.buildSpeedCommand(hw_commands_[1], msg, sizeof(msg));
+	sendto(udp_socket_, msg, len, 0,
+	       reinterpret_cast<const sockaddr *>(&esp_right_.address()), sizeof(sockaddr_in));
+
 	return hardware_interface::return_type::OK;
 }
 

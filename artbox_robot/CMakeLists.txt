@@ -14,6 +14,7 @@ find_package(pluginlib REQUIRED)
 
 add_library(${PROJECT_NAME}_hardware SHARED
   src/artbox_hardware_interface.cpp
+  src/esp_mcu.cpp
 )
 
 target_include_directories(${PROJECT_NAME}_hardware PUBLIC

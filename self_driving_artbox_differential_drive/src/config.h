@@ -14,7 +14,7 @@ constexpr char WIFI_PASSWORD[] = "q3JBq8G4H5BhG1qg";
 const IPAddress GATEWAY(192,168,8,1);
 const IPAddress SUBNET(255,255,255,0);
 
-const IPAddress PC_IP(192, 168, 8, 100);   // machine running the ROS2 hardware_interface — match this to your setup
+const IPAddress PC_IP(192, 168, 8, 194);   // machine running the ROS2 hardware_interface — match this to your setup
 
 // ============================
 // Network
