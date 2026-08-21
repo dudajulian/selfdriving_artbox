@@ -20,8 +20,8 @@ void Motor::setSpeed(int speed)
 {
     speed = constrain(speed, -1023, 1023);
 
-    Serial.print("Requested PWM: ");
-    Serial.println(abs(speed));
+    // Serial.print("Requested PWM: ");
+    // Serial.println(abs(speed));
 
     if (speed > 0)
     {

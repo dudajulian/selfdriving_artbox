@@ -14,7 +14,7 @@
 class EspMcu
 {
 public:
-	EspMcu(const std::string & ip, uint16_t command_port, double rad_per_tick);
+	EspMcu(const std::string & ip, uint16_t command_port, double rad_per_tick, double max_rad_per_sec);
 
 	// Called by the hardware interface's read() loop whenever a UDP packet
 	// arrives whose source IP matches this ESP.
@@ -24,7 +24,7 @@ public:
 	// Call once per read() cycle, after draining the socket.
 	void checkStale(unsigned int timeout_ms);
 
-	// Build the "S:<ticks>" command string for a commanded velocity (rad/s).
+	// Build the "S:<PWM>" command string for a commanded velocity (rad/s).
 	// Returns the number of bytes written into buf.
 	int buildSpeedCommand(double commanded_velocity, char * buf, std::size_t buf_size) const;
 
@@ -38,6 +38,7 @@ public:
 private:
 	sockaddr_in addr_{};
 	double rad_per_tick_;
+	double max_rad_per_sec_;
 
 	double position_ = 0.0;
 	double velocity_ = 0.0;

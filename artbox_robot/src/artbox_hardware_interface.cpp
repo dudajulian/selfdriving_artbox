@@ -1,7 +1,11 @@
 #include "artbox_robot/artbox_hardware_interface.hpp"
 
 #include <algorithm>
+#include <arpa/inet.h>
 #include <fcntl.h>
+#include <cmath>
+#include <memory>
+#include <stdexcept>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -16,7 +20,39 @@ ArtboxHardwareInterface::CallbackReturn ArtboxHardwareInterface::on_init(
 		return CallbackReturn::ERROR;
 	}
 
+	try {
+		const auto & parameters = info_.hardware_parameters;
+		const std::string & left_ip = parameters.at("left_ip");
+		const std::string & right_ip = parameters.at("right_ip");
+		const uint16_t udp_port = static_cast<uint16_t>(std::stoul(parameters.at("udp_port")));
+		const double ticks_per_rev = std::stod(parameters.at("ticks_per_rev"));
+		const double max_rad_per_sec = std::stod(parameters.at("max_rad_per_sec"));
+		in_addr address{};
+
+		if (inet_pton(AF_INET, left_ip.c_str(), &address) != 1 ||
+			inet_pton(AF_INET, right_ip.c_str(), &address) != 1 ||
+			udp_port == 0 || ticks_per_rev <= 0.0 || max_rad_per_sec <= 0.0) {
+			throw std::invalid_argument("hardware parameters must be positive");
+		}
+
+		const double rad_per_tick = 2.0 * M_PI / ticks_per_rev;
+		esp_left_ = std::make_unique<EspMcu>(left_ip, udp_port, rad_per_tick, max_rad_per_sec);
+		esp_right_ = std::make_unique<EspMcu>(right_ip, udp_port, rad_per_tick, max_rad_per_sec);
+	} catch (const std::exception & error) {
+		RCLCPP_ERROR(
+			rclcpp::get_logger("ArtboxHardwareInterface"),
+			"Invalid hardware parameters: %s", error.what());
+		return CallbackReturn::ERROR;
+	}
+
 	const std::size_t joint_count = info_.joints.size();
+	if (joint_count != 2) {
+		RCLCPP_ERROR(
+			rclcpp::get_logger("ArtboxHardwareInterface"),
+			"Expected exactly two wheel joints, but received %zu.", joint_count);
+		return CallbackReturn::ERROR;
+	}
+
 	hw_positions_.assign(joint_count, 0.0);
 	hw_velocities_.assign(joint_count, 0.0);
 	hw_commands_.assign(joint_count, 0.0);
@@ -74,7 +110,8 @@ hardware_interface::CallbackReturn ArtboxHardwareInterface::on_configure(
 	RCLCPP_INFO(
 		rclcpp::get_logger("ArtboxHardwareInterface"),
 		"Configured. Expecting ESPs at left=%s right=%s",
-		/* left ip string */ "192.168.8.50", /* right ip string */ "192.168.8.51");
+		info_.hardware_parameters.at("left_ip").c_str(),
+		info_.hardware_parameters.at("right_ip").c_str());
 
 	return hardware_interface::CallbackReturn::SUCCESS;
 }
@@ -118,13 +155,13 @@ hardware_interface::CallbackReturn ArtboxHardwareInterface::on_deactivate(
 	if (udp_socket_ >= 0) {
 		char msg[16];
 
-		int len = esp_left_.buildSpeedCommand(0.0, msg, sizeof(msg));
+		int len = esp_left_->buildSpeedCommand(0.0, msg, sizeof(msg));
 		sendto(udp_socket_, msg, len, 0,
-		       reinterpret_cast<const sockaddr *>(&esp_left_.address()), sizeof(sockaddr_in));
+		       reinterpret_cast<const sockaddr *>(&esp_left_->address()), sizeof(sockaddr_in));
 
-		len = esp_right_.buildSpeedCommand(0.0, msg, sizeof(msg));
+		len = esp_right_->buildSpeedCommand(0.0, msg, sizeof(msg));
 		sendto(udp_socket_, msg, len, 0,
-		       reinterpret_cast<const sockaddr *>(&esp_right_.address()), sizeof(sockaddr_in));
+		       reinterpret_cast<const sockaddr *>(&esp_right_->address()), sizeof(sockaddr_in));
 
 		close(udp_socket_);
 		udp_socket_ = -1;
@@ -151,20 +188,20 @@ hardware_interface::return_type ArtboxHardwareInterface::read(
 	                      reinterpret_cast<sockaddr *>(&from), &fromlen)) > 0)
 	{
 		buf[n] = '\0';
-		if (esp_left_.matchesSender(from)) {
-			esp_left_.updateFromPacket(buf);
-		} else if (esp_right_.matchesSender(from)) {
-			esp_right_.updateFromPacket(buf);
+		if (esp_left_->matchesSender(from)) {
+			esp_left_->updateFromPacket(buf);
+		} else if (esp_right_->matchesSender(from)) {
+			esp_right_->updateFromPacket(buf);
 		}
 	}
 
-	esp_left_.checkStale(kStaleTimeoutMs);
-	esp_right_.checkStale(kStaleTimeoutMs);
+	esp_left_->checkStale(kStaleTimeoutMs);
+	esp_right_->checkStale(kStaleTimeoutMs);
 
-	hw_positions_[0] = esp_left_.position();
-	hw_velocities_[0] = esp_left_.velocity();
-	hw_positions_[1] = esp_right_.position();
-	hw_velocities_[1] = esp_right_.velocity();
+	hw_positions_[0] = esp_left_->position();
+	hw_velocities_[0] = esp_left_->velocity();
+	hw_positions_[1] = esp_right_->position();
+	hw_velocities_[1] = esp_right_->velocity();
 
 	return hardware_interface::return_type::OK;
 }
@@ -178,13 +215,13 @@ hardware_interface::return_type ArtboxHardwareInterface::write(
 
 	char msg[16];
 
-	int len = esp_left_.buildSpeedCommand(hw_commands_[0], msg, sizeof(msg));
+	int len = esp_left_->buildSpeedCommand(hw_commands_[0], msg, sizeof(msg));
 	sendto(udp_socket_, msg, len, 0,
-	       reinterpret_cast<const sockaddr *>(&esp_left_.address()), sizeof(sockaddr_in));
+	       reinterpret_cast<const sockaddr *>(&esp_left_->address()), sizeof(sockaddr_in));
 
-	len = esp_right_.buildSpeedCommand(hw_commands_[1], msg, sizeof(msg));
+	len = esp_right_->buildSpeedCommand(hw_commands_[1], msg, sizeof(msg));
 	sendto(udp_socket_, msg, len, 0,
-	       reinterpret_cast<const sockaddr *>(&esp_right_.address()), sizeof(sockaddr_in));
+	       reinterpret_cast<const sockaddr *>(&esp_right_->address()), sizeof(sockaddr_in));
 
 	return hardware_interface::return_type::OK;
 }

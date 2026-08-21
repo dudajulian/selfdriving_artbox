@@ -1,13 +1,15 @@
 <?xml version="1.0"?>
 <robot name="artbox" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <xacro:property name="box_length" value="0.3"/>
-  <xacro:property name="box_width" value="0.3"/>
-  <xacro:property name="box_height" value="0.3"/>
-  <xacro:property name="wheel_base" value="0.325"/>
-  <xacro:property name="wheel_raise" value="0.01"/>
-  <xacro:property name="wheel_radius" value="0.1"/>
-  <xacro:property name="wheel_width" value="0.05"/>
+  <xacro:property name="box_length" value="0.33"/>
+  <xacro:property name="box_width" value="0.18"/>
+  <xacro:property name="box_height" value="0.12"/>
+  <xacro:property name="wheel_base" value="0.22"/>
+  <xacro:property name="wheel_x_offset" value="-0.05"/>
+  <xacro:property name="wheel_raise" value="-0.025"/>
+  <xacro:property name="wheel_radius_l" value="0.035"/>
+  <xacro:property name="wheel_radius_r" value="0.035"/>
+  <xacro:property name="wheel_width" value="0.025"/>
 
   <material name="artbox_body">
     <color rgba="0.96 0.863 0.545 1.0"/>
@@ -42,7 +44,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="1.5708 0 0"/>
       <geometry>
-        <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        <cylinder radius="${wheel_radius_l}" length="${wheel_width}"/>
       </geometry>
       <material name="artbox_wheel"/>
     </visual>
@@ -52,21 +54,21 @@
     <visual>
       <origin xyz="0 0 0" rpy="1.5708 0 0"/>
       <geometry>
-        <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        <cylinder radius="${wheel_radius_r}" length="${wheel_width}"/>
       </geometry>
       <material name="artbox_wheel"/>
     </visual>
   </link>
 
   <joint name="left_wheel_joint" type="continuous">
-    <origin xyz="0 ${wheel_base / 2.0} ${wheel_raise}" rpy="0 0 0"/>
+    <origin xyz="${wheel_x_offset} ${wheel_base / 2.0} ${wheel_raise}" rpy="0 0 0"/>
     <parent link="base_link"/>
     <child link="left_wheel_link"/>
     <axis xyz="0 1 0"/>
   </joint>
 
   <joint name="right_wheel_joint" type="continuous">
-    <origin xyz="0 ${-wheel_base / 2.0} ${wheel_raise}" rpy="0 0 0"/>
+    <origin xyz="${wheel_x_offset} ${-wheel_base / 2.0} ${wheel_raise}" rpy="0 0 0"/>
     <parent link="base_link"/>
     <child link="right_wheel_link"/>
     <axis xyz="0 1 0"/>
@@ -75,10 +77,14 @@
   <ros2_control name="ArtboxSystem" type="system">
     <hardware>
       <plugin>artbox_robot/ArtboxHardwareInterface</plugin>
-      <param name="serial_port">/dev/ttyACM0</param>
-      <param name="baud_rate">115200</param>
-      <param name="ticks_per_rev">2048</param>
-      <param name="wheel_radius">${wheel_radius}</param>
+      <param name="left_ip">192.168.8.50</param>
+      <param name="right_ip">192.168.8.51</param>
+      <param name="udp_port">4210</param>
+      <param name="ticks_per_rev">1085</param>
+      <param name="max_rad_per_sec">5.5</param>
+      <param name="wheel_x_offset">${wheel_x_offset}</param>
+      <param name="wheel_radius_l">${wheel_radius_l}</param>
+      <param name="wheel_radius_r">${wheel_radius_r}</param>
     </hardware>
 
     <joint name="left_wheel_joint">

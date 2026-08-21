@@ -3,8 +3,8 @@
 #include <arpa/inet.h>
 #include <cstdio>
 
-EspMcu::EspMcu(const std::string & ip, uint16_t command_port, double rad_per_tick)
-: rad_per_tick_(rad_per_tick)
+EspMcu::EspMcu(const std::string & ip, uint16_t command_port, double rad_per_tick, double max_rad_per_sec)
+: rad_per_tick_(rad_per_tick), max_rad_per_sec_(max_rad_per_sec)
 {
 	addr_.sin_family = AF_INET;
 	addr_.sin_port = htons(command_port);
@@ -50,8 +50,10 @@ void EspMcu::checkStale(unsigned int timeout_ms)
 int EspMcu::buildSpeedCommand(
 	double commanded_velocity, char * buf, std::size_t buf_size) const
 {
-	int speed_ticks = static_cast<int>(commanded_velocity / rad_per_tick_);
-	return std::snprintf(buf, buf_size, "S:%d", speed_ticks);
+	// int speed_ticks = static_cast<int>(commanded_velocity / rad_per_tick_);
+	// return std::snprintf(buf, buf_size, "S:%d", speed_ticks);
+  int speed_pwm = static_cast<int>((commanded_velocity / max_rad_per_sec_) * 1023.0);
+	return std::snprintf(buf, buf_size, "S:%d", speed_pwm);
 }
 
 const sockaddr_in & EspMcu::address() const

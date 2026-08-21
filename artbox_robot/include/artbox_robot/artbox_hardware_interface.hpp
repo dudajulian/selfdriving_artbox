@@ -6,8 +6,8 @@
 #include "rclcpp_lifecycle/state.hpp"
 #include <cstdint>
 #include <string>
+#include <memory>
 #include <vector>
-#include <cmath>
 #include "hardware_interface/visibility_control.h"
 #include "esp_mcu.hpp"
 
@@ -24,8 +24,7 @@ class ArtboxHardwareInterface : public hardware_interface::SystemInterface {
   hardware_interface::return_type write(const rclcpp::Time &, const rclcpp::Duration &) override;
   
   private:
-  // Replace with the calibrated wheel radians-per-encoder-tick value.
-  static constexpr uint16_t kPcUdpPort = 4211; //must match ESP firmware's PC_UDP_PORT
+  static constexpr uint16_t kPcUdpPort = 4211; // must match ESP firmware's PC_UDP_PORT
   static constexpr unsigned int kStaleTimeoutMs = 500;
   
   std::vector<double> hw_positions_;
@@ -34,7 +33,7 @@ class ArtboxHardwareInterface : public hardware_interface::SystemInterface {
   int udp_socket_ = -1;
   bool is_active_ = false;
   
-  EspMcu esp_left_{"192.168.8.50", 4210, 2.0*M_PI/1085.0};
-  EspMcu esp_right_{"192.168.8.51", 4210, 2.0*M_PI/1085.0};
+  std::unique_ptr<EspMcu> esp_left_;
+  std::unique_ptr<EspMcu> esp_right_;
 };
 
