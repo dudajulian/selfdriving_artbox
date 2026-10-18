@@ -28,8 +28,8 @@ declare -A cmds=(
 startup_order=(
   artbox_bringup
   rviz
-  teleop_key
-  # teleop_joy
+  # teleop_key
+  teleop_joy
 )
 
 if tmux has-session -t "$SESSION" 2>/dev/null; then

@@ -222,6 +222,12 @@ hardware_interface::return_type ArtboxHardwareInterface::write(
 	len = esp_right_->buildSpeedCommand(hw_commands_[1], msg, sizeof(msg));
 	sendto(udp_socket_, msg, len, 0,
 	       reinterpret_cast<const sockaddr *>(&esp_right_->address()), sizeof(sockaddr_in));
+  
+  if (hw_commands_[0] > 0.0 || hw_commands_[1] > 0.0) {
+    RCLCPP_WARN(rclcpp::get_logger("ArtboxHardwareInterface"),
+      "Commanded velocity max_rad_per_sec: left=%.3f rad/s, right=%.3f rad/s",
+      hw_commands_[0], hw_commands_[1]);
+  }
 
 	return hardware_interface::return_type::OK;
 }

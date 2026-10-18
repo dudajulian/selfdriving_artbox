@@ -25,7 +25,7 @@ class ArtboxHardwareInterface : public hardware_interface::SystemInterface {
   
   private:
   static constexpr uint16_t kPcUdpPort = 4211; // must match ESP firmware's PC_UDP_PORT
-  static constexpr unsigned int kStaleTimeoutMs = 500;
+  static constexpr unsigned int kStaleTimeoutMs = 100;
   
   std::vector<double> hw_positions_;
   std::vector<double> hw_velocities_;

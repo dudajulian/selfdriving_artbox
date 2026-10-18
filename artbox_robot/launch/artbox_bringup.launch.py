@@ -29,6 +29,7 @@ def generate_launch_description() -> LaunchDescription:
 		package='robot_state_publisher',
 		executable='robot_state_publisher',
 		output='screen',
+        arguments=['--log-level', 'warn'],
 		parameters=[robot_description, {'use_sim_time': use_sim_time}],
 	)
 
@@ -36,6 +37,7 @@ def generate_launch_description() -> LaunchDescription:
 		package='controller_manager',
 		executable='ros2_control_node',
 		output='screen',
+		arguments=['--ros-args', '--log-level', 'warn'],
 		parameters=[robot_description, controllers_file],
 	)
 

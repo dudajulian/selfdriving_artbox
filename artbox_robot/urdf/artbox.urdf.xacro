@@ -77,6 +77,7 @@
   <ros2_control name="ArtboxSystem" type="system">
     <hardware>
       <plugin>artbox_robot/ArtboxHardwareInterface</plugin>
+      <!-- <plugin>mock_components/GenericSystem</plugin> -->
       <param name="left_ip">192.168.8.50</param>
       <param name="right_ip">192.168.8.51</param>
       <param name="udp_port">4210</param>
