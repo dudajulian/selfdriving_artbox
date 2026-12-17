@@ -99,3 +99,22 @@ After powering both NodeMCUs:
 3. Observe the current motor commands and encoder counts.
 
 This interface is intended for testing the motor controllers independently of the ROS 2 stack.
+
+## Nav2 Point-Cloud Costmap
+
+The `artbox_robot` package includes a standalone Nav2 2D costmap launch:
+
+```bash
+ros2 launch artbox_robot artbox_nav2_costmap.launch.py
+```
+
+Set `ceiling_cloud.topic` in `artbox_robot/config/nav2_costmap.yaml` to the
+stereo camera's `PointCloud2` topic. The costmap expects TF to transform that
+cloud into `map`, with the floor at `z = 0`. Points between 5 cm and 10 m above
+the floor are marked as obstacles; clearing is disabled for this static-obstacle
+setup. The camera should publish the point cloud continuously while the
+costmap is active.
+
+The default 20 m by 20 m costmap is centered around the map origin. Adjust its
+dimensions and origin in the same YAML file to cover the camera's mapped area.
+In RViz, use `map` as the fixed frame and add the `/costmap/costmap` map topic.
